@@ -1,7 +1,7 @@
 # Privacy Policy
 
-**Effective date:** 2026-05-09  
-**Last updated:** 2026-05-09
+**Effective date:** 2026-12-19  
+**Last updated:** 2026-12-19
 
 This Privacy Policy describes how **Public Domain Jazz** (the mobile application; the "App") handles information. The **data controller** is the developer identified as the seller/publisher on the app store listing where you obtained the App (for example Google Play or Apple App Store).
 
@@ -37,7 +37,9 @@ The App may store **local** data only on your device, for example:
 - **Cached catalog JSON** (e.g. after a successful download) to improve startup and offline fallback behaviour.
 - **Playback-related state** (e.g. current queue, favorites in the current session as implemented).
 
-This data remains on your device until you uninstall the App or clear app storage. It is not transmitted to the App developer as a separate “profile” by the App’s own analytics layer (see [Section 6](#6-analytics-and-advertising)).
+- **Unsent playback error reports** (see [Section 2.4](#24-playback-error-reports)), kept until they can be delivered.
+
+This data remains on your device until you uninstall the App or clear app storage. Apart from the playback error reports described in Section 2.4, it is not transmitted to the App developer.
 
 ### 2.3 Network activity (technical data)
 
@@ -48,8 +50,25 @@ When you use the App, your device sends **ordinary internet requests** that are 
 | Load the track catalog (`tracks.json` or equivalent) | HTTPS host configured for the build (e.g. GitHub Pages for this catalog site) |
 | Stream or download audio | Hosts named in the catalog (e.g. Library of Congress infrastructure when listed) |
 | Open source, rights, or legal pages | Hosts you choose when you tap in-app links (e.g. GitHub Pages for markdown policies, or loc.gov) |
+| Send playback error reports (Section 2.4) | Google Apps Script (`script.google.com`), stored in a Google Sheets spreadsheet owned by the publisher |
 
 Those servers—including networks between you and them—may process **standard technical information** (such as IP address, user agent, timestamps) according to **their** policies. The App does not embed third-party advertising or analytics SDKs in the current open-source configuration (see [Section 6](#6-analytics-and-advertising)).
+
+### 2.4 Playback error reports
+
+To find and fix playback failures, the App sends a short report to the publisher when playback has a problem: a failed load that is retried, an error during playback that the App tries to recover from, an error message shown to you, or audio that keeps loading for more than about 20 seconds.
+
+Each report contains only:
+
+- The type of problem and what the App did about it, and the error message from the audio player.
+- The track (catalog ID, title, and audio URL) and the playback position.
+- How long loading took and which retry attempt it was.
+- The App version, the platform (e.g. Android), and the operating system version string.
+- A random ID generated each time the App starts, used only to group reports from the same session. It is not stored and does not identify you or your device.
+
+Reports do **not** include your name, account, contacts, location, advertising ID, or any device identifier. As with any internet request, Google, which operates the receiving service, processes the IP address of the request under its own policies; the App does not add the IP address to the report.
+
+If a report cannot be sent (for example while offline), it is kept on your device and sent later. Reports are used only to diagnose and improve playback, are not sold or shared with others, and are kept only as long as they are useful for that purpose. Development (debug) builds do not send reports.
 
 ---
 
@@ -73,7 +92,7 @@ The App is not specifically directed to children. If your jurisdiction imposes a
 
 ## 6. Analytics and advertising
 
-The current open-source App **does not** integrate dedicated user analytics SDKs or advertising SDKs.
+The App **does not** integrate user analytics SDKs or advertising SDKs, and does not track your listening behaviour. The only diagnostic data it sends are the playback error reports described in [Section 2.4](#24-playback-error-reports).
 
 If that changes in a future release, this policy will be updated **before** broader distribution, and store listings and in-app links will be aligned.
 
@@ -88,7 +107,8 @@ If you use the App outside the publisher’s country, your information may be pr
 ## 8. Your choices
 
 - You can **stop** using the App at any time.
-- You can **clear app data** or uninstall to remove local cache and state held on the device (subject to OS behaviour).
+- You can **clear app data** or uninstall to remove local cache and state held on the device (subject to OS behaviour), including any unsent playback error reports.
+- Because error reports contain no identifier linked to you, the publisher cannot single out reports from a particular user; if you have questions about them, use the contact in [Section 11](#11-contact).
 
 ---
 
