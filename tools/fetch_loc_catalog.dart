@@ -46,6 +46,7 @@ void main(List<String> args) async {
     var skippedNoAudio = 0;
     var skippedDuplicate = 0;
     var skippedUnreachable = 0;
+    var unverifiedUrls = 0;
     var resolvedViaItemApi = 0;
     var debugPrintedMissingAudio = 0;
     var debugPrintedItemApiError = 0;
@@ -108,15 +109,18 @@ void main(List<String> args) async {
       }
 
       if (config.checkUrls) {
-        final ok = await _isReachableAudioUrl(
+        final result = await _checkAudioUrl(
           client,
           audioUrl,
           strict: config.strictUrlCheck,
           timeout: config.urlCheckTimeout,
         );
-        if (!ok) {
+        if (result == _UrlCheck.missing) {
           skippedUnreachable += 1;
           continue;
+        }
+        if (result == _UrlCheck.unverified) {
+          unverifiedUrls += 1;
         }
       }
 
@@ -153,6 +157,7 @@ void main(List<String> args) async {
     stdout.writeln("Skipped (duplicate): $skippedDuplicate");
     if (config.checkUrls) {
       stdout.writeln("Skipped (unreachable url): $skippedUnreachable");
+      stdout.writeln("Kept but unverified (slow/no answer): $unverifiedUrls");
     }
     stdout.writeln("Resolved via item API: $resolvedViaItemApi");
     stdout.writeln("Output: ${outFile.path}");
@@ -406,6 +411,17 @@ String _jazzSearchText(Map<String, dynamic> record) {
   return parts.join(" ");
 }
 
+/// IDs must not depend on list position: tracks that drop out (or come
+/// back) would otherwise shift every later ID. Use the LoC item number,
+/// e.g. `http://www.loc.gov/item/jukebox-213411/` -> `loc-jukebox-213411`.
+String _stableTrackId(String sourceItemUrl, int index) {
+  final m = RegExp(r"jukebox-(\d+)").firstMatch(sourceItemUrl);
+  if (m != null) {
+    return "loc-jukebox-${m.group(1)}";
+  }
+  return "loc-jazz-${index.toString().padLeft(4, "0")}";
+}
+
 Map<String, dynamic> _toTrack({
   required Map<String, dynamic> record,
   required String audioUrl,
@@ -420,7 +436,7 @@ Map<String, dynamic> _toTrack({
   final now = DateTime.now().toUtc().toIso8601String();
 
   return {
-    "id": "loc-jazz-${index.toString().padLeft(4, "0")}",
+    "id": _stableTrackId(sourceItemUrl, index),
     "title": title,
     "artist": artist,
     "recordingDate": recordingDate,
@@ -643,43 +659,42 @@ Future<String?> _resolveAudioFromItemApi(
   }
 }
 
-Future<bool> _isReachableAudioUrl(
+enum _UrlCheck { ok, missing, unverified }
+
+/// Only a definite "gone" answer (404 / 410) drops a track. Timeouts,
+/// connection errors and 5xx mean LoC is slow or busy, not that the file is
+/// missing, so those tracks are kept (counted as unverified). One retry with
+/// a longer timeout is made before giving up on an answer.
+///
+/// With [strict], anything other than a 2xx/3xx answer drops the track
+/// (the old behaviour).
+Future<_UrlCheck> _checkAudioUrl(
   HttpClient client,
   String url, {
   required bool strict,
   required Duration timeout,
 }) async {
-  Uri? uri = Uri.tryParse(url);
+  final uri = Uri.tryParse(url);
   if (uri == null) {
-    return false;
+    return _UrlCheck.missing;
   }
-
-  try {
-    final headRequest = await client.headUrl(uri).timeout(timeout);
-    final headResponse = await headRequest.close().timeout(timeout);
-    await headResponse.drain<void>();
-    if (headResponse.statusCode >= 200 && headResponse.statusCode < 400) {
-      return true;
+  for (final t in [timeout, timeout * 3]) {
+    try {
+      final request = await client.headUrl(uri).timeout(t);
+      final response = await request.close().timeout(t);
+      await response.drain<void>();
+      final code = response.statusCode;
+      if (code >= 200 && code < 400) {
+        return _UrlCheck.ok;
+      }
+      if (code == 404 || code == 410) {
+        return _UrlCheck.missing;
+      }
+    } catch (_) {
+      // Slow or refused: try again, then treat as unverified.
     }
-  } catch (_) {
-    if (!strict) {
-      return false;
-    }
   }
-
-  if (!strict) {
-    return false;
-  }
-
-  try {
-    final getRequest = await client.getUrl(uri).timeout(timeout);
-    getRequest.headers.set(HttpHeaders.rangeHeader, "bytes=0-0");
-    final getResponse = await getRequest.close().timeout(timeout);
-    await getResponse.drain<void>();
-    return getResponse.statusCode >= 200 && getResponse.statusCode < 400;
-  } catch (_) {
-    return false;
-  }
+  return strict ? _UrlCheck.missing : _UrlCheck.unverified;
 }
 
 void _collectAudioUrls(dynamic node, Set<String> out) {
