@@ -63,6 +63,28 @@ jobs:
       - name: Validate catalog
         run: dart run tools/validate_catalog.dart catalog-dist/tracks.json
 
+      # LoC is sometimes slow or down. Never replace the live catalog with one
+      # that suddenly lost many tracks; keep yesterday's and fail loudly.
+      - name: Refuse to publish a much smaller catalog
+        run: |
+          set -euo pipefail
+          live_url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/tracks.json"
+          new_count=$(jq '.tracks | length' catalog-dist/tracks.json)
+          ids=$(jq '[.tracks[].id] | length' catalog-dist/tracks.json)
+          unique_ids=$(jq '[.tracks[].id] | unique | length' catalog-dist/tracks.json)
+          if [ "$ids" != "$unique_ids" ]; then
+            echo "::error::Duplicate track ids in generated catalog"; exit 1
+          fi
+          if live_count=$(curl -fsSL "$live_url" | jq '.tracks | length'); then
+            echo "live=$live_count new=$new_count"
+            if [ "$new_count" -lt $(( live_count * 9 / 10 )) ]; then
+              echo "::error::New catalog has $new_count tracks vs $live_count live (>10% drop); not publishing"
+              exit 1
+            fi
+          else
+            echo "::warning::Could not read live catalog; publishing new=$new_count"
+          fi
+
       - name: Add legal docs to publish dir
         run: |
           mkdir -p catalog-dist
